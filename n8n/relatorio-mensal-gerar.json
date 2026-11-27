@@ -1,0 +1,956 @@
+{
+  "name": "Relatório mensal (IA) — gerar",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 1 * *"
+            }
+          ]
+        }
+      },
+      "id": "6da43b1a-5037-55f9-a30c-55dba2a6fe3c",
+      "name": "Todo dia 1 às 7h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { modo: 'mensal' } }];\n"
+      },
+      "id": "74a659fc-eda3-59a8-b70a-a322f5e05053",
+      "name": "Modo: mensal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/10 7-21 * * *"
+            }
+          ]
+        }
+      },
+      "id": "d0c238ea-9c20-5499-a932-fbb79b8baddb",
+      "name": "A cada 10 min (refazer)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { modo: 'refazer' } }];\n"
+      },
+      "id": "d0ae25a6-71c5-554d-a17b-a1a1f7882bf3",
+      "name": "Modo: refazer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// =================== CONFIGURAÇÃO — Relatório mensal (IA) ===================\n// Espaço do ClickUp. TESTE (padrão): '90177971033'. Uso real: o id do espaço de produção.\nconst espacoId = '90177971033';\n// Lista \"Relatórios mensais\" (onde nasce a tarefa de aprovação). Espaço teste: '1600720000001651'.\nconst listaRelatoriosId = '1600720000001651';\n// Quem aprova (recebe a tarefa). Teste: 308472097 (Operações e Qualidade). Uso real: 101378368 (Camilla Cruz).\nconst aprovadorId = 308472097;\n// Modelo da OpenAI. 'gpt-6.2-sol': uns US$ 0,02 a 0,06 por relatório. Para textos mais elaborados: 'gpt-6.2-astra' (≈ 4x o custo).\nconst modelo = 'gpt-6.2-sol';\n// Gerar um mês específico: 'AAAA-MM' (ex.: '2026-11'). Vazio = mês anterior ao dia em que roda.\nconst mesManual = '2026-11';\n// Só alguns clientes (nome da pasta no ClickUp), ex.: ['Grupo Rocha']. Vazio = todos.\nconst somenteClientes = ['Grupo Rocha'];\n// Prazo da tarefa de aprovação (dias corridos)\nconst prazoAprovacaoDias = 3;\n// Apps Script (o mesmo do bot de sprints e do gerador de TAP)\nconst appsScriptUrl = 'https://script.google.com/macros/s/COLE_AQUI_O_ID_DA_IMPLANTACAO/exec';\nconst segredo = 'COLE_AQUI_O_SEGREDO';\n// Endereços das APIs (não mexer)\nconst clickupBase = 'https://api.clickup.com/api/v2';\nconst openaiBase = 'https://api.openai.com/v1';\n// Preço por 1 milhão de tokens [entrada, saída] em US$ — só para mostrar o custo estimado na tarefa\nconst precos = { 'gpt-6.2-sol': [2, 10], 'gpt-6.2-astra': [8, 40], 'gpt-6.1-terra': [1, 5], 'gpt-6-luna': [0.1, 0.5] };\n\n// ---------------------------------------------------------------------------------\nconst modo = $json.modo === 'refazer' ? 'refazer' : 'mensal';\nconst mm = String(mesManual || '').trim();\nif (mm && !/^\\d{4}-(0[1-9]|1[0-2])$/.test(mm)) throw new Error('mesManual precisa estar no formato AAAA-MM (ex.: 2026-11). Está: \"' + mm + '\"');\nconst TZ = 3 * 3600000; // America/Sao_Paulo\nconst hoje = new Date(Date.now() - TZ);\nconst anterior = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth() - 1, 1));\nconst mesPadrao = mm || anterior.getUTCFullYear() + '-' + String(anterior.getUTCMonth() + 1).padStart(2, '0');\nreturn [{ json: {\n  modo, espacoId: String(espacoId), listaRelatoriosId: String(listaRelatoriosId), aprovadorId: Number(aprovadorId), modelo, mesPadrao,\n  somenteClientes: Array.isArray(somenteClientes) ? somenteClientes : [], prazoAprovacaoDias: Number(prazoAprovacaoDias) || 3,\n  appsScriptUrl, segredo, clickupBase, openaiBase, precos,\n} }];\n"
+      },
+      "id": "3238cc8c-4359-5f56-808f-e1efc095f179",
+      "name": "Configuração",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        110
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.clickupBase }}/space/{{ $json.espacoId }}/folder?archived=false",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "clickUpApi",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "750995f4-e2d2-5d3c-b0f8-4d5610348e69",
+      "name": "Buscar clientes (pastas)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        110
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "clickUpApi": {
+          "id": "qDqwIgfIxizeGRKo",
+          "name": "ClickUp"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Configuração').first().json.clickupBase }}/list/{{ $('Configuração').first().json.listaRelatoriosId }}/task?include_closed=true&include_markdown_description=true&subtasks=false",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "clickUpApi",
+        "options": {
+          "timeout": 60000,
+          "pagination": {
+            "pagination": {
+              "parameters": {
+                "parameters": [
+                  {
+                    "name": "page",
+                    "value": "={{ $pageCount }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ $response.body.last_page !== false }}",
+              "limitPagesFetched": true,
+              "maxRequests": 20,
+              "requestInterval": 300
+            }
+          }
+        }
+      },
+      "id": "c27bf5e7-63e3-55ec-98c3-f36105c69e6d",
+      "name": "Buscar relatórios já criados",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        110
+      ],
+      "onError": "continueRegularOutput",
+      "executeOnce": true,
+      "credentials": {
+        "clickUpApi": {
+          "id": "qDqwIgfIxizeGRKo",
+          "name": "ClickUp"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Um \"trabalho\" por relatório a gerar:\n//  • modo mensal (dia 1): um por cliente (pasta com as listas Projetos e Sprints), se ainda não existe a tarefa do mês;\n//  • modo refazer (a cada 10 min): um por tarefa da lista \"Relatórios mensais\" no status \"refazer\".\nconst cfg = $('Configuração').first().json;\nconst resp = $('Buscar clientes (pastas)').first().json;\nif (!resp || resp.error || !Array.isArray(resp.folders)) {\n  throw new Error('Não consegui ler as pastas (clientes) do espaço ' + cfg.espacoId + ' no ClickUp: ' + JSON.stringify((resp && resp.error) || resp).slice(0, 300));\n}\nconst paginas = $input.all().map(i => i.json);\nconst ruim = paginas.find(p => !p || p.error || !Array.isArray(p.tasks));\nif (ruim) throw new Error('Não consegui ler a lista \"Relatórios mensais\" (' + cfg.listaRelatoriosId + '): ' + JSON.stringify((ruim && ruim.error) || ruim).slice(0, 300));\nconst tarefas = paginas.flatMap(p => p.tasks);\n\nconst norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();\nconst MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];\nconst TZ = 3 * 3600000;\nconst infoMes = (am) => {\n  const [a, m] = am.split('-').map(Number);\n  const nome = MESES[m - 1];\n  const hoje = new Date(Date.now() - TZ);\n  const dia = hoje.getUTCDate();\n  return {\n    mes: am, ini: Date.UTC(a, m - 1, 1) + TZ, fim: Date.UTC(a, m, 1) + TZ, proxFim: Date.UTC(a, m + 1, 1) + TZ,\n    nomeMes: nome, titulo: nome[0].toUpperCase() + nome.slice(1) + ' de ' + a, curto: nome + '/' + a,\n    dataExtenso: 'Fortaleza, ' + (dia === 1 ? '1º' : dia) + ' de ' + MESES[hoje.getUTCMonth()] + ' de ' + hoje.getUTCFullYear(),\n  };\n};\nconst nomeTarefa = (cliente, am) => 'Relatório mensal · ' + cliente + ' · ' + infoMes(am).curto;\n\nconst clientes = resp.folders.filter(f => !f.archived && !f.hidden).map(f => {\n  const ls = f.lists || [];\n  const p = ls.find(l => norm(l.name) === 'projetos'), s = ls.find(l => norm(l.name) === 'sprints');\n  return { folderId: String(f.id), cliente: String(f.name || '').trim(), projetosListId: p ? String(p.id) : '', sprintsListId: s ? String(s.id) : '' };\n});\n\nconst trabalhos = [];\nif (cfg.modo === 'mensal') {\n  const filtro = (cfg.somenteClientes || []).map(norm).filter(Boolean);\n  const existentes = new Set(tarefas.map(t => norm(t.name)));\n  for (const c of clientes) {\n    if (!c.projetosListId || !c.sprintsListId) continue;           // cliente sem sprints no ClickUp\n    if (filtro.length && !filtro.includes(norm(c.cliente))) continue;\n    const nome = nomeTarefa(c.cliente, cfg.mesPadrao);\n    if (existentes.has(norm(nome))) continue;                      // já gerado (para gerar de novo: status \"refazer\")\n    trabalhos.push({ ...c, ...infoMes(cfg.mesPadrao), modo: 'mensal', nomeTarefa: nome, tarefa: null });\n  }\n} else {\n  const MESES_N = MESES.map(norm);\n  for (const t of tarefas.filter(x => norm(x.status && x.status.status) === 'refazer')) {\n    const desc = String(t.markdown_description || t.description || t.text_content || '');\n    const ref = desc.match(/Ref\\.?:?\\s*(\\d{4}-\\d{2})\\s*·\\s*pasta\\s*(\\d+)/i);          // gravado pela automação no fim da descrição\n    const doNome = String(t.name || '').match(/·\\s*(.+?)\\s*·\\s*([A-Za-zÀ-ÿ]+)\\s*\\/\\s*(\\d{4})\\s*$/);\n    let am = ref ? ref[1] : '';\n    if (!am && doNome) { const i = MESES_N.indexOf(norm(doNome[2])); if (i >= 0) am = doNome[3] + '-' + String(i + 1).padStart(2, '0'); }\n    const folderId = ref ? ref[2] : '', clienteNome = doNome ? doNome[1] : '';\n    const c = clientes.find(x => folderId && x.folderId === folderId) || clientes.find(x => clienteNome && norm(x.cliente) === norm(clienteNome));\n    const docAnterior = (desc.match(/docs\\.google\\.com\\/document\\/d\\/([A-Za-z0-9_-]{20,})/) || [])[1] || '';\n    const tarefa = { id: String(t.id), url: t.url, nome: t.name, docAnterior };\n    const base = { modo: 'refazer', nomeTarefa: t.name, tarefa, cliente: c ? c.cliente : clienteNome, mes: am };\n    if (!am) { trabalhos.push({ ...base, problema: 'Não entendi o mês do relatório: o nome da tarefa precisa terminar com \"· mês/ano\" (ex.: \"· novembro/2026\").' }); continue; }\n    if (!c) { trabalhos.push({ ...base, problema: 'Não achei o cliente \"' + clienteNome + '\" entre as pastas do ClickUp.' }); continue; }\n    if (!c.projetosListId || !c.sprintsListId) { trabalhos.push({ ...base, problema: 'A pasta \"' + c.cliente + '\" no ClickUp não tem as listas \"Projetos\" e \"Sprints\".' }); continue; }\n    trabalhos.push({ ...c, ...infoMes(am), modo: 'refazer', nomeTarefa: t.name, tarefa });\n  }\n}\nreturn trabalhos.map(j => ({ json: j }));\n"
+      },
+      "id": "b1759184-1ee4-5eb6-a2e3-ef9f340022f7",
+      "name": "Montar trabalhos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        110
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "30e25c17-93db-5e0b-a33d-ab067be24498",
+      "name": "Um trabalho por vez",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1320,
+        110
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Resumo da execução (aparece na saída deste nó no n8n).\nconst r = $input.all().map(i => i.json);\nconst porResultado = {};\nfor (const x of r) porResultado[x.resultado] = (porResultado[x.resultado] || 0) + 1;\nreturn [{ json: { total: r.length, porResultado, clientes: r } }];\n"
+      },
+      "id": "76cdd820-99a4-5815-b042-526259e3121e",
+      "name": "Resumo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Repassa o item (deixa os dados do trabalho atual fáceis de achar pelos outros nós).\nreturn $input.all();\n"
+      },
+      "id": "e2407959-8458-5a6c-82e2-a2c5a24278c4",
+      "name": "Trabalho atual",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0fd935b4-4e75-5967-9e89-53831f10b666",
+              "leftValue": "={{ !!$json.problema }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "5f56e4f2-daa8-5812-8141-d790770576a3",
+      "name": "Trabalho com problema?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1780,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Configuração').first().json.clickupBase }}/list/{{ $json.sprintsListId }}/task?subtasks=true&include_closed=true&include_markdown_description=true",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "clickUpApi",
+        "options": {
+          "timeout": 60000,
+          "pagination": {
+            "pagination": {
+              "parameters": {
+                "parameters": [
+                  {
+                    "name": "page",
+                    "value": "={{ $pageCount }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ $response.body.last_page !== false }}",
+              "limitPagesFetched": true,
+              "maxRequests": 20,
+              "requestInterval": 300
+            }
+          }
+        }
+      },
+      "id": "97bbfdb4-94d1-5021-84b2-12962dbd801f",
+      "name": "Buscar sprints",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        380
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "clickUpApi": {
+          "id": "qDqwIgfIxizeGRKo",
+          "name": "ClickUp"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Configuração').first().json.clickupBase }}/list/{{ $('Trabalho atual').first().json.projetosListId }}/task?subtasks=true&include_closed=true",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "clickUpApi",
+        "options": {
+          "timeout": 60000,
+          "pagination": {
+            "pagination": {
+              "parameters": {
+                "parameters": [
+                  {
+                    "name": "page",
+                    "value": "={{ $pageCount }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ $response.body.last_page !== false }}",
+              "limitPagesFetched": true,
+              "maxRequests": 20,
+              "requestInterval": 300
+            }
+          }
+        }
+      },
+      "id": "2bf993ee-9366-54d3-85d1-711e3a25e547",
+      "name": "Buscar projetos e etapas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2220,
+        380
+      ],
+      "onError": "continueRegularOutput",
+      "executeOnce": true,
+      "credentials": {
+        "clickUpApi": {
+          "id": "qDqwIgfIxizeGRKo",
+          "name": "ClickUp"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Junta, para o cliente e o mês deste trabalho: projetos (lista Projetos), etapas (subtarefas) e sprints do mês (lista Sprints).\n// Também monta a nota interna automática (etapas vencidas, projetos sem sprint...).\nconst job = $('Trabalho atual').first().json;\nconst pagS = $('Buscar sprints').all().map(i => i.json);\nconst pagP = $input.all().map(i => i.json);\nconst falha = [...pagS, ...pagP].find(p => !p || p.error || !Array.isArray(p.tasks));\nif (falha) {\n  const e = falha && falha.error;\n  return [{ json: { ...job, temSprint: false, problema: 'Não consegui ler as listas Projetos/Sprints do cliente no ClickUp ('\n    + String((e && (e.message || e.description)) || JSON.stringify(falha)).slice(0, 200) + ').' } }];\n}\nconst sprintsT = pagS.flatMap(p => p.tasks);\nconst projT = pagP.flatMap(p => p.tasks);\n\n// ---------- apoio ----------\nconst TZ = 3 * 3600000; // America/Sao_Paulo\nconst norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();\nconst dois = n => String(n).padStart(2, '0');\nconst local = ms => new Date(Number(ms) - TZ);\nconst ddmm = ms => { const d = local(ms); return dois(d.getUTCDate()) + '/' + dois(d.getUTCMonth() + 1); };\nconst ddmmaaaa = ms => ddmm(ms) + '/' + local(ms).getUTCFullYear();\nconst ddmmUTC = ms => { const d = new Date(ms); return dois(d.getUTCDate()) + '/' + dois(d.getUTCMonth() + 1); };\nconst num = v => (v === null || v === undefined || v === '' ? null : Number(v));\nconst st = t => norm(t && t.status && t.status.status);\nconst concluida = t => ['closed', 'done'].includes(t && t.status && t.status.type) || /^conclu/.test(st(t));\nconst andamento = t => !concluida(t) && /progresso|andamento|execucao/.test(st(t));\nconst quando = t => Number(t.date_done || t.date_closed || t.date_updated || 0);\n// texto de um campo personalizado (lista suspensa, etiquetas, pessoas, texto, link)\nconst valorDoCampo = cf => {\n  const v = cf.value;\n  if (v === undefined || v === null || v === '') return '';\n  const op = (cf.type_config && cf.type_config.options) || [];\n  if (cf.type === 'drop_down') {\n    if (v && typeof v === 'object') return String(v.name || '');\n    const o = op.find(x => x.id === v) || op.find(x => String(x.orderindex) === String(v));\n    return o ? String(o.name || '') : '';\n  }\n  if (cf.type === 'labels') return (Array.isArray(v) ? v : []).map(id => (op.find(x => x.id === id) || {}).label || '').filter(Boolean).join(', ');\n  if (cf.type === 'users') return (Array.isArray(v) ? v : []).map(u => u.username || u.email || '').filter(Boolean).join(', ');\n  return typeof v === 'object' ? '' : String(v);\n};\nconst campo = (t, teste) => { const cf = (t.custom_fields || []).find(c => teste(norm(c.name))); return cf ? valorDoCampo(cf).trim() : ''; };\nconst IGNORAR = ['sem consultor', 'a definir', 'aguardando'];\nconst consultorDe = t => {\n  for (const n of ['consultor a', 'consultor']) {\n    const v = campo(t, x => x === n);\n    if (v && !IGNORAR.some(i => norm(v).startsWith(i))) return v;\n  }\n  return '';\n};\nconst pastaDe = t => campo(t, n => n.includes('pasta') && n.includes('drive'));\n\n// Período do nome do cartão: \"Sprint 16/11–30/11/2026\", \"Sprint 20/12/2026–05/01/2027\" ou antigo \"Sprint 16/11–30/11\" (ano pela data de criação).\nconst RE = /(\\d{1,2})\\/(\\d{1,2})(?:\\/(\\d{2,4}))?\\s*(?:–|—|-|a|até)\\s*(\\d{1,2})\\/(\\d{1,2})(?:\\/(\\d{2,4}))?/i;\nconst periodo = t => {\n  const m = String(t.name || '').match(RE);\n  if (!m) return null;\n  const d1 = +m[1], m1 = +m[2], d2 = +m[4], m2 = +m[5];\n  const ano = s => (s ? (s.length === 2 ? 2000 + Number(s) : Number(s)) : null);\n  let a2 = ano(m[6]), a1 = ano(m[3]);\n  const criado = Number(t.date_created || Date.now());\n  if (!a2) {\n    const y = local(criado).getUTCFullYear(); let melhor = null;\n    for (const a of [y - 1, y, y + 1]) { const dist = Math.abs(Date.UTC(a, m2 - 1, d2) - criado); if (!melhor || dist < melhor.dist) melhor = { a, dist }; }\n    a2 = melhor.a;\n  }\n  if (!a1) a1 = (m1 * 100 + d1) > (m2 * 100 + d2) ? a2 - 1 : a2;\n  const ini = Date.UTC(a1, m1 - 1, d1, 12), fim = Date.UTC(a2, m2 - 1, d2, 12);\n  if (!(fim >= ini) || fim - ini > 62 * 86400000) return null;\n  return { ini, fim, meio: ini + (fim - ini) / 2 };\n};\n// Descrição do cartão (bot de sprints): relato + \"Atualizações de status\" + rodapé \"Enviado por ...\".\nconst partes = texto => {\n  let s = String(texto || '').replace(/\\r/g, '');\n  s = s.replace(/\\n+\\s*(?:\\*\\s*\\*\\s*\\*|-{3,}|_{3,})\\s*\\n+\\s*Enviado por[\\s\\S]*$/i, '').replace(/\\n+\\s*Enviado por [^\\n]*pelo bot de sprints\\.?\\s*$/i, '');\n  const linhas = s.split('\\n');\n  const i = linhas.findIndex(l => /^\\s*\\**\\s*Atualiza(ç|c)(õ|o)es de status\\s*\\**\\s*:?\\s*$/i.test(l));\n  let relato = (i >= 0 ? linhas.slice(0, i) : linhas).join('\\n');\n  const atualizacoes = i >= 0 ? linhas.slice(i + 1).map(l => l.replace(/^\\s*(?:[-*•]\\s+|\\d+\\.\\s+)/, '').replace(/\\*\\*/g, '').trim()).filter(Boolean) : [];\n  relato = relato.replace(/\\*\\*/g, '').replace(/^\\s*[_*]?\\(sem relato\\)[_*]?\\s*$/gim, '').trim();\n  return { relato, atualizacoes };\n};\nconst enviado = texto => { const m = String(texto || '').match(/Enviado por (.+?) em (\\d{2}\\/\\d{2}\\/\\d{4})/); return m ? m[1] : ''; };\n\nconst { ini, fim, proxFim } = job;\nconst agora = Date.now();\nconst corte = Math.min(agora, fim); // etapa com prazo antes disto e não concluída = vencida\nconst nota = [];\n\n// ---------- cartões de sprint do mês (subtarefas \"Sprint ...\" da lista Sprints) ----------\nconst pais = new Map(sprintsT.filter(t => !t.parent).map(t => [t.id, t.name]));\nconst cartoes = [];\nfor (const t of sprintsT) {\n  if (!t.parent || !/^sprint\\b/.test(norm(t.name))) continue;\n  const p = periodo(t);\n  const ref = p ? p.meio : Number(t.date_created || 0); // o mês do sprint é o do meio do período\n  if (!(ref >= ini && ref < fim)) continue;\n  const texto = t.markdown_description || t.description || t.text_content || '';\n  const { relato, atualizacoes } = partes(texto);\n  cartoes.push({\n    id: String(t.id), url: t.url || '', projeto: pais.get(t.parent) || '(projeto sem nome)',\n    periodo: p ? ddmmUTC(p.ini) + ' a ' + ddmmUTC(p.fim) + '/' + new Date(p.fim).getUTCFullYear() : 'enviada em ' + ddmmaaaa(t.date_created),\n    inicio: p ? p.ini : Number(t.date_created || 0), relato, atualizacoes, enviadoPor: enviado(texto),\n  });\n}\ncartoes.sort((a, b) => a.inicio - b.inicio);\n\n// ---------- projetos (tarefas do topo da lista Projetos) e etapas (subtarefas) ----------\nconst inicioDe = t => num(t.start_date) ?? num(t.due_date) ?? 9e15;\nconst ordem = (a, b) => (inicioDe(a) - inicioDe(b)) || (Number(a.orderindex || 0) - Number(b.orderindex || 0));\nconst etapasDe = id => projT.filter(t => t.parent === id).sort(ordem);\nconst fmtEtapa = m => { const s = num(m.start_date), d = num(m.due_date); return m.name + (s && d ? ' — ' + ddmm(s) + ' a ' + ddmm(d) : d ? ' — até ' + ddmm(d) : ''); };\nconst grupos = new Map();\nfor (const c of cartoes) { const k = norm(c.projeto); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(c); }\nconst usados = new Set();\nconst projetos = [];\nconst raiz = projT.filter(t => !t.parent).sort(ordem);\nfor (const t of raiz) {\n  const k = norm(t.name);\n  const etapas = etapasDe(t.id);\n  const cs = !usados.has(k) && grupos.has(k) ? grupos.get(k) : [];\n  if (cs.length) usados.add(k);\n  const fechado = concluida(t);\n  const concluidasMes = etapas.filter(m => concluida(m) && quando(m) >= ini && quando(m) < fim);\n  if (!fechado) {\n    for (const m of etapas) {\n      if (!concluida(m) && num(m.due_date) && num(m.due_date) < corte)\n        nota.push('Etapa \"' + m.name + '\" (' + t.name + ') venceu em ' + ddmmaaaa(m.due_date) + ' e está \"' + ((m.status && m.status.status) || 'sem status') + '\".');\n    }\n    const comecou = num(t.start_date) ? num(t.start_date) < fim : andamento(t);\n    if (comecou && !cs.length) nota.push(t.name + ': nenhuma sprint registrada em ' + job.nomeMes + '.');\n  }\n  if (!cs.length && !concluidasMes.length) continue; // nada a contar ao cliente sobre este projeto neste mês\n  const proximas = etapas.filter(m => !concluida(m) && !andamento(m) && inicioDe(m) < proxFim && !(num(m.due_date) && num(m.due_date) < corte));\n  projetos.push({\n    id: String(t.id), nome: t.name, url: t.url || '',\n    responsavel: consultorDe(t), lider: campo(t, n => n === 'lider do projeto'), pasta: pastaDe(t),\n    andamento: etapas.length ? etapas.filter(concluida).length + ' de ' + etapas.length + ' etapas concluídas' : '',\n    concluidas: concluidasMes.map(m => m.name),\n    concluidasDatas: concluidasMes.map(m => m.name + ' (concluída em ' + ddmm(quando(m)) + ')'),\n    emAndamento: etapas.filter(andamento).map(m => m.name),\n    proximas: proximas.slice(0, 5).map(fmtEtapa),\n    sprints: cs,\n  });\n}\n// sprints de um projeto que não está (com o mesmo nome) na lista Projetos\nfor (const [k, cs] of grupos) {\n  if (usados.has(k)) continue;\n  nota.push('As sprints de \"' + cs[0].projeto + '\" não batem com nenhum projeto da lista Projetos (nome diferente?): o relatório usou só os relatos.');\n  projetos.push({ id: 'sprints-' + cs[0].id, nome: cs[0].projeto, url: '', responsavel: '', lider: '', pasta: '', andamento: '',\n    concluidas: [], concluidasDatas: [], emAndamento: [], proximas: [], sprints: cs });\n}\nfor (const c of cartoes) if (!c.relato && !c.atualizacoes.length) nota.push('A sprint ' + c.periodo + ' de ' + c.projeto + ' veio sem relato.');\n\n// pastas dos projetos (para o Apps Script achar a pasta do cliente no Drive): primeiro as do relatório, depois as outras\nconst pastasProjeto = [...new Set([...projetos.map(p => p.pasta), ...raiz.map(pastaDe)].filter(Boolean))];\nreturn [{ json: {\n  ...job, temSprint: cartoes.length > 0, projetos, notaInterna: nota, pastasProjeto,\n  cartoes: cartoes.map(c => ({ id: c.id, periodo: c.periodo, projeto: c.projeto })),\n} }];\n"
+      },
+      "id": "736db033-ca37-5231-9221-8761a0f4d873",
+      "name": "Organizar o mês",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2440,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e90eeab1-5606-5434-b0d2-61942432fde8",
+              "leftValue": "={{ $json.temSprint === true && !$json.problema }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "93a4dadd-b0cf-5af4-ae66-e2250e988389",
+      "name": "Tem sprint no mês?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2660,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Cliente sem sprint no mês, ou trabalho com problema (tarefa ilegível, falha ao ler o ClickUp).\n//  • mensal sem sprint: não cria nada;  • mensal com problema: cria a tarefa em \"ajustar\" explicando;\n//  • refazer: comenta na tarefa e devolve para \"ajustar\".\nconst cfg = $('Configuração').first().json;\nconst job = $('Trabalho atual').first().json;\nconst d = $input.first().json;\nconst url = cfg.clickupBase;\nconst problema = d.problema || '';\nlet ops = [], resultado = 'sem sprint';\nif (job.modo === 'refazer') {\n  const msg = problema ? '⚠️ Não consegui refazer o relatório: ' + problema\n    : '⚠️ Nenhuma sprint de ' + (d.nomeMes || 'o mês') + ' encontrada para ' + d.cliente + ': nada foi refeito.';\n  ops = [\n    { method: 'PUT', url: url + '/task/' + job.tarefa.id, body: { status: 'ajustar' } },\n    { method: 'POST', url: url + '/task/' + job.tarefa.id + '/comment', body: { comment_text: msg + '\\nCorrija e mude o status para \"refazer\" de novo.', notify_all: false } },\n  ];\n  resultado = problema ? 'falhou' : 'refazer sem sprint';\n} else if (problema) {\n  ops = [{ method: 'POST', url: url + '/list/' + cfg.listaRelatoriosId + '/task', body: {\n    name: job.nomeTarefa, status: 'ajustar', assignees: [cfg.aprovadorId], notify_all: true,\n    markdown_content: '⚠️ **O relatório de ' + d.titulo.toLowerCase() + ' não foi gerado:** ' + problema\n      + '\\n\\nCorrija e mude o status para **refazer** para tentar de novo.\\n\\n---\\nRef.: ' + d.mes + ' · pasta ' + d.folderId } }];\n  resultado = 'falhou';\n}\nreturn [{ json: { ops, cliente: d.cliente || job.cliente || '', mes: d.mes || job.mes || '', resultado, docUrl: '', aviso: problema } }];\n"
+      },
+      "id": "0e591501-1243-528a-bbf8-bcaec8c52b06",
+      "name": "Sem sprint / problema",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Um item por cartão de sprint do mês, para buscar os comentários (reenvios) de cada um.\nreturn $input.first().json.cartoes.map(c => ({ json: { cardId: c.id } }));\n"
+      },
+      "id": "cadae986-82b3-55d7-a744-fbf3da7710ed",
+      "name": "Um item por cartão",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Configuração').first().json.clickupBase }}/task/{{ $json.cardId }}/comment",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "clickUpApi",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "39f34251-5568-54a0-a7bb-f578d0e4aee5",
+      "name": "Buscar reenvios",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3100,
+        520
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "clickUpApi": {
+          "id": "qDqwIgfIxizeGRKo",
+          "name": "ClickUp"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Junta os reenvios (comentários \"Sprint reenviado por ...\") aos cartões e monta o pedido para a OpenAI.\nconst dados = $('Organizar o mês').first().json;\nconst cfg = $('Configuração').first().json;\nconst ids = $('Um item por cartão').all().map(i => i.json.cardId);\nconst respostas = $input.all().map(i => i.json || {});\n\n// Comentário de reenvio do bot: \"Sprint reenviado por X em dd/mm/aaaa às hh:mm:\\n\\n<relato>\\n\\nAtualizações de status\\n- ...\"\nconst reenvios = {};\nrespostas.forEach((r, i) => {\n  const lista = Array.isArray(r.comments) ? r.comments : [];\n  reenvios[ids[i]] = lista\n    .map(c => String(c.comment_text || '').replace(/\\r/g, ''))\n    .filter(t => /^\\s*Sprint reenviado por /i.test(t))\n    .reverse() // a API devolve do mais novo para o mais antigo\n    .map(t => {\n      const corpo = t.replace(/^\\s*Sprint reenviado por [^\\n]*\\n*/i, '');\n      const ls = corpo.split('\\n');\n      const k = ls.findIndex(l => /^\\s*\\**\\s*Atualiza(ç|c)(õ|o)es de status\\s*\\**\\s*:?\\s*$/i.test(l));\n      const relato = (k >= 0 ? ls.slice(0, k) : ls).join('\\n').replace(/^\\s*\\(sem relato\\)\\s*$/gim, '').trim();\n      const atual = k >= 0 ? ls.slice(k + 1).map(l => l.replace(/^\\s*[-*•]\\s+/, '').replace(/\\*\\*/g, '').trim()).filter(Boolean) : [];\n      return [relato, atual.length ? 'Atualizações: ' + atual.join('; ') : ''].filter(Boolean).join(' | ');\n    })\n    .filter(Boolean);\n});\nconst projetos = dados.projetos.map(p => ({ ...p, sprints: p.sprints.map(s => ({ ...s, complementos: reenvios[s.id] || [] })) }));\n\n// ---------- pedido à IA ----------\nconst entrada = {\n  cliente: dados.cliente,\n  mes_de_referencia: dados.titulo,\n  projetos: projetos.map(p => ({\n    id: p.id,\n    projeto: p.nome,\n    lider_do_projeto_no_cliente: p.lider || null,\n    andamento_geral: p.andamento || null,\n    etapas_concluidas_no_mes: p.concluidasDatas,\n    etapas_em_andamento: p.emAndamento,\n    proximas_etapas_previstas: p.proximas,\n    registros_do_mes: p.sprints.map(s => ({\n      periodo: s.periodo,\n      relato: s.relato || null,\n      atualizacoes_de_etapas: s.atualizacoes,\n      complementos_enviados_depois: s.complementos,\n    })),\n  })),\n};\n\nconst PROMPT = [\n  'Você redige o relatório mensal de acompanhamento que a consultoria (consultoria de gestão para empresas familiares) envia a cada cliente.',\n  'Fonte: os dados em JSON da mensagem — registros quinzenais das consultoras (relatos e atualizações de etapas) e a situação das etapas de cada projeto no mês.',\n  '',\n  'Regras:',\n  '1. Use só fatos que estão nos dados. Não invente números, datas, nomes de pessoas, entregas, reuniões ou resultados. Se algo não estiver claro, deixe de fora.',\n  '2. Português do Brasil, tom profissional, cordial e objetivo, escrito para a diretoria do cliente. Sem emojis.',\n  '3. Não cite ferramentas nem processos internos (ClickUp, bot, WhatsApp, sprint, quinzena, IA, cobrança, relato, status). Diga, por exemplo, \"no período\" ou \"ao longo do mês\".',\n  '4. Atrasos, pendências do cliente, remarcações, dificuldades, conflitos, críticas a pessoas e qualquer ponto sensível NÃO entram no texto para o cliente: vão só em atencaoInterna, de forma objetiva, para a coordenação.',\n  '5. Quando um registro tiver complementos enviados depois, considere o conjunto; se houver conflito, vale o mais recente.',\n  '6. O documento já mostra, abaixo do seu texto, as listas de etapas concluídas no mês e das próximas etapas do cronograma: não as repita item por item; foque no trabalho realizado e no que vem a seguir.',\n  '',\n  'Campos da resposta:',\n  '- resumo: um parágrafo de 3 a 5 frases com a visão geral do mês, citando os projetos pelo nome.',\n  '- projetos: um item para cada projeto recebido, com o mesmo id.',\n  '  - realizado: 2 a 6 tópicos curtos (até 25 palavras cada), no passado, começando com verbo (ex.: \"Concluído o...\", \"Realizadas entrevistas com...\"). Lista vazia se o projeto não tiver registros no mês.',\n  '  - proximosPassos: 1 a 4 tópicos curtos sobre o que vem a seguir, com base nos registros e nas próximas etapas previstas.',\n  '- atencaoInterna: pontos para a coordenação (pendências do cliente, riscos, atrasos citados, informações que faltam nos registros). Lista vazia se não houver.',\n  '- mensagemCliente: mensagem curta (até 5 linhas) para acompanhar o envio do relatório em PDF por WhatsApp ou e-mail. Cumprimente o líder do projeto pelo primeiro nome, se informado; se não, use \"Olá!\". Não repita o conteúdo do relatório. Assine como \"Equipe de Consultoria\".',\n].join('\\n');\n\nconst lista = { type: 'array', items: { type: 'string' } };\nconst SCHEMA = {\n  type: 'object', additionalProperties: false,\n  required: ['resumo', 'projetos', 'atencaoInterna', 'mensagemCliente'],\n  properties: {\n    resumo: { type: 'string' },\n    projetos: {\n      type: 'array',\n      items: {\n        type: 'object', additionalProperties: false,\n        required: ['id', 'realizado', 'proximosPassos'],\n        properties: { id: { type: 'string' }, realizado: lista, proximosPassos: lista },\n      },\n    },\n    atencaoInterna: lista,\n    mensagemCliente: { type: 'string' },\n  },\n};\n\nconst corpoIA = {\n  model: cfg.modelo,\n  instructions: PROMPT,\n  input: 'Dados do mês (JSON):\\n' + JSON.stringify(entrada, null, 2),\n  text: { format: { type: 'json_schema', name: 'relatorio_mensal', strict: true, schema: SCHEMA } },\n  max_output_tokens: 8000,\n  store: false,\n};\nreturn [{ json: { ...dados, projetos, corpoIA } }];\n"
+      },
+      "id": "60738072-d876-5153-8b99-dfbbdc34eead",
+      "name": "Montar pedido à IA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3320,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Configuração').first().json.openaiBase }}/responses",
+        "method": "POST",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.corpoIA) }}",
+        "options": {
+          "timeout": 240000
+        }
+      },
+      "id": "444f7576-0b93-552b-86af-3f224d4f060f",
+      "name": "Escrever com IA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3540,
+        520
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "openAiApi": {
+          "id": "ESCOLHA_A_CREDENCIAL_OPENAI",
+          "name": "OpenAI"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lê a resposta da OpenAI e monta o conteúdo do documento. Se a IA falhar, o documento sai com os relatos originais\n// (a tarefa avisa a Camilla para revisar com mais atenção ou pedir \"refazer\").\nconst dados = $('Montar pedido à IA').first().json;\nconst cfg = $('Configuração').first().json;\nconst r = $input.first().json || {};\n\nlet ia = null, problema = '';\nif (r.error) {\n  const e = r.error;\n  problema = 'erro na chamada: ' + String((e && (e.message || e.description)) || JSON.stringify(e)).slice(0, 200);\n} else {\n  let texto = typeof r.output_text === 'string' ? r.output_text : '';\n  for (const o of (Array.isArray(r.output) ? r.output : [])) {\n    for (const c of (Array.isArray(o.content) ? o.content : [])) {\n      if (!r.output_text && c.type === 'output_text' && typeof c.text === 'string') texto += c.text;\n      if (c.type === 'refusal') problema = 'a IA recusou: ' + String(c.refusal || '').slice(0, 150);\n    }\n  }\n  if (!problema && r.status && r.status !== 'completed') problema = 'resposta incompleta (' + ((r.incomplete_details && r.incomplete_details.reason) || r.status) + ')';\n  if (!problema) {\n    try { ia = JSON.parse(texto); } catch (e) { problema = 'a resposta veio fora do formato'; }\n  }\n  const valida = x => x && typeof x.resumo === 'string' && Array.isArray(x.projetos) && Array.isArray(x.atencaoInterna) && typeof x.mensagemCliente === 'string';\n  if (!problema && !valida(ia)) problema = 'a resposta veio fora do formato';\n  if (problema) ia = null;\n}\n\nconst limpa = arr => (Array.isArray(arr) ? arr : []).map(s => String(s || '').replace(/\\s+/g, ' ').trim()).filter(Boolean).slice(0, 8);\nconst porId = new Map(((ia && ia.projetos) || []).map(p => [String(p.id), p]));\nconst projetosDoc = dados.projetos.map(p => {\n  const x = porId.get(String(p.id));\n  // sem IA: os relatos originais entram como estão (a Camilla revisa antes de aprovar)\n  const realizado = ia ? (x ? limpa(x.realizado) : []) : p.sprints.map(s => [s.periodo + ': ' + (s.relato || ''), ...(s.complementos || [])].join(' — ').trim());\n  return {\n    nome: p.nome, responsavel: p.responsavel, lider: p.lider, andamento: p.andamento,\n    realizado, concluidas: p.concluidas,\n    proximosPassos: ia && x ? limpa(x.proximosPassos) : [],\n    proximasEtapas: [...p.emAndamento.map(n => 'Em andamento: ' + n), ...p.proximas].slice(0, 6),\n  };\n});\nconst lider = (dados.projetos.find(p => p.lider) || {}).lider || '';\nconst primeiroNome = lider.split(/\\s+/)[0] || '';\nconst mensagem = (ia && ia.mensagemCliente.trim()) ||\n  ('Olá' + (primeiroNome ? ', ' + primeiroNome : '') + '! Tudo bem?\\nSegue o relatório mensal de ' + dados.nomeMes + ' com o andamento dos projetos. Qualquer dúvida, estamos à disposição.\\nEquipe de Consultoria');\nconst uso = r.usage ? { entrada: Number(r.usage.input_tokens || 0), saida: Number(r.usage.output_tokens || 0) } : null;\nconst preco = (cfg.precos || {})[cfg.modelo];\nconst custo = uso && preco ? (uso.entrada * preco[0] + uso.saida * preco[1]) / 1e6 : null;\n\nconst docPedido = {\n  acao: 'relatorioCriar', segredo: cfg.segredo,\n  cliente: dados.cliente, mes: dados.mes, mesTitulo: dados.titulo, mesNome: dados.nomeMes, dataExtenso: dados.dataExtenso,\n  pastasProjeto: dados.pastasProjeto, substituirDocId: (dados.tarefa && dados.tarefa.docAnterior) || '',\n  resumo: ia ? String(ia.resumo || '').trim() : '', projetos: projetosDoc,\n};\nconst { corpoIA, ...resto } = dados;\nreturn [{ json: { ...resto, docPedido, atencaoIA: ia ? limpa(ia.atencaoInterna) : [], mensagem, problemaIA: problema, uso, custo } }];\n"
+      },
+      "id": "2d285675-69ee-537a-83ac-534196d85257",
+      "name": "Ler resposta da IA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3760,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Configuração').first().json.appsScriptUrl }}",
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.docPedido) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "b8366597-3ab5-5c99-ae6f-0b63d9551c23",
+      "name": "Criar documento",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3980,
+        520
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Monta o que gravar no ClickUp: a tarefa de aprovação (modo mensal) ou a atualização da tarefa (modo refazer).\nconst cfg = $('Configuração').first().json;\nconst job = $('Trabalho atual').first().json;\nconst d = $('Ler resposta da IA').first().json;\nconst doc = $input.first().json || {};\nconst docOk = doc.ok === true && !!doc.docId;\n// o Google devolve uma página HTML (e não JSON) quando o Apps Script não foi publicado/autorizado\nconst html = typeof doc.data === 'string' && /<html|<!doctype/i.test(doc.data);\nconst erroDoc = docOk ? '' : String(doc.erro || (doc.error && (doc.error.message || doc.error.description || doc.error))\n  || (html ? 'o Apps Script respondeu com uma página do Google em vez de dados (publique a nova versão do Apps Script e rode autorizarRelatorios)' : 'o Apps Script não respondeu')).slice(0, 300);\nconst fmt = n => Number(n || 0).toLocaleString('pt-BR');\n\nconst nota = [...(d.notaInterna || []), ...(d.atencaoIA || []).map(t => '(IA) ' + t)];\nconst n = d.cartoes.length;\n// projeto sem sprint entrou no relatório por etapa concluída no mês: não leva parênteses vazios\nconst comSprint = d.projetos.filter(p => p.sprints && p.sprints.length);\nconst semSprint = d.projetos.filter(p => !p.sprints || !p.sprints.length).map(p => p.nome);\nconst base = [\n  comSprint.map(p => p.nome + ' (' + p.sprints.map(s => s.periodo).join('; ') + ')').join(' · '),\n  semSprint.length ? semSprint.join(', ') + ' (sem sprint; entrou por etapa concluída no mês)' : '',\n].filter(Boolean).join(' · ');\nconst L = [];\nL.push('**Relatório de ' + d.titulo.toLowerCase() + ' — ' + d.cliente + '**', '');\nif (!docOk) L.push('⚠️ **O documento não foi criado:** ' + erroDoc, 'Corrija o problema e mude o status para **refazer** para gerar de novo.', '');\nif (d.problemaIA) L.push('⚠️ **A IA não respondeu (' + d.problemaIA + ').** O documento foi montado com os relatos originais das sprints: revise com atenção ou mude o status para **refazer**.', '');\nif (docOk) {\n  L.push('📄 **Documento para revisar:** [' + doc.nome + '](' + doc.docUrl + ')');\n  L.push('📁 Pasta: ' + doc.caminho + (doc.reserva ? ' ⚠️ pasta reserva: ' + (doc.avisos || []).join('; ') + '. Depois de aprovar, mova o PDF para a pasta do cliente.' : ''));\n  L.push('');\n  L.push('**Como aprovar**');\n  L.push('1. Abra o documento, leia e ajuste o que precisar direto nele.');\n  L.push('2. Tudo certo? Mude o status para **aprovado**: em até 10 minutos o PDF é salvo na mesma pasta e o link aparece aqui nos comentários.');\n  L.push('3. Chegou sprint depois? Mude para **refazer**: o relatório é gerado de novo com os dados atuais.');\n  L.push('');\n}\nL.push('**🔒 Nota interna (não vai para o cliente)**');\nif (nota.length) nota.forEach(t => L.push('- ' + t)); else L.push('- Nada a apontar.');\nL.push('');\nL.push('**💬 Mensagem sugerida para enviar com o PDF**');\nString(d.mensagem || '').split('\\n').forEach(l => L.push('> ' + l));\nL.push('');\nL.push('---');\nL.push('Base: ' + n + ' sprint' + (n === 1 ? '' : 's') + ' — ' + base);\nif (d.uso) L.push('IA: ' + cfg.modelo + ' · ' + fmt(d.uso.entrada) + ' tokens de entrada + ' + fmt(d.uso.saida) + ' de saída' + (d.custo != null ? ' (≈ US$ ' + d.custo.toFixed(3).replace('.', ',') + ')' : ''));\nL.push('Ref.: ' + d.mes + ' · pasta ' + d.folderId + (docOk ? ' · doc ' + doc.docId : ''));\nconst descricao = L.join('\\n');\n\n// prazo: hoje + N dias, às 18h (horário de Brasília = 21h UTC)\nconst TZ = 3 * 3600000;\nconst hoje = new Date(Date.now() - TZ);\nconst prazo = Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), hoje.getUTCDate() + (cfg.prazoAprovacaoDias || 3), 21);\nconst status = docOk ? 'aguardando aprovação' : 'ajustar';\nconst url = cfg.clickupBase;\nconst ops = job.modo === 'refazer'\n  ? [\n    { method: 'PUT', url: url + '/task/' + job.tarefa.id, body: { markdown_content: descricao, status, due_date: prazo, due_date_time: true } },\n    { method: 'POST', url: url + '/task/' + job.tarefa.id + '/comment', body: { notify_all: false, comment_text: docOk\n      ? '🔁 Relatório refeito com os dados atuais (' + n + ' sprint' + (n === 1 ? '' : 's') + '). Novo documento: ' + doc.docUrl + (d.problemaIA ? '\\n⚠️ A IA não respondeu: o texto saiu com os relatos originais.' : '')\n      : '⚠️ Não consegui refazer o relatório: ' + erroDoc } },\n  ]\n  : [\n    { method: 'POST', url: url + '/list/' + cfg.listaRelatoriosId + '/task', body: {\n      name: job.nomeTarefa, markdown_content: descricao, assignees: [cfg.aprovadorId], status, due_date: prazo, due_date_time: true, notify_all: true } },\n  ];\nreturn [{ json: {\n  ops, cliente: d.cliente, mes: d.mes, docUrl: docOk ? doc.docUrl : '',\n  resultado: !docOk ? 'falhou' : job.modo === 'refazer' ? 'refeito' : 'criado',\n  aviso: [erroDoc, d.problemaIA ? 'IA: ' + d.problemaIA : ''].filter(Boolean).join(' | '),\n} }];\n"
+      },
+      "id": "713cc26a-802e-5687-bee6-ea841137d0ff",
+      "name": "Montar operações",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4200,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "bb6d6bcb-74a1-5f2c-833a-6d6cc3c2b590",
+              "leftValue": "={{ Array.isArray($json.ops) && $json.ops.length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "f9a99e7a-0bc1-5390-b15c-d0cb111151c1",
+      "name": "Tem o que gravar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4420,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Uma chamada ao ClickUp por item (o resumo do trabalho vai junto em _info).\nconst d = $input.first().json;\nconst info = { cliente: d.cliente, mes: d.mes, resultado: d.resultado, docUrl: d.docUrl || '', aviso: d.aviso || '' };\nreturn d.ops.map(o => ({ json: { ...o, _info: info } }));\n"
+      },
+      "id": "caf56075-c2c2-53db-a132-f4424b109a95",
+      "name": "Uma operação por item",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4640,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "method": "={{ $json.method }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "clickUpApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "216301d3-c22c-5540-885a-fd4eef97afd7",
+      "name": "Aplicar no ClickUp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4860,
+        380
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "clickUpApi": {
+          "id": "qDqwIgfIxizeGRKo",
+          "name": "ClickUp"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Fecha o trabalho deste cliente e volta para o próximo.\nconst itens = $input.all();\nconst direto = itens.length === 1 && itens[0].json && Array.isArray(itens[0].json.ops); // veio sem chamadas ao ClickUp\nconst info = direto ? itens[0].json : $('Uma operação por item').first().json._info;\nconst erros = direto ? [] : itens.filter(i => i.json && i.json.error).map(i => String(i.json.error.message || i.json.error.description || JSON.stringify(i.json.error)).slice(0, 200));\nreturn [{ json: {\n  cliente: info.cliente, mes: info.mes,\n  resultado: erros.length ? info.resultado + ' (erro ao gravar no ClickUp)' : info.resultado,\n  documento: info.docUrl || '', aviso: [info.aviso, ...erros].filter(Boolean).join(' | '),\n} }];\n"
+      },
+      "id": "71ccfe9b-e28f-5c9a-b334-af01916415f7",
+      "name": "Fim do trabalho",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5080,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Relatório mensal (IA) — gerar\n**Dia 1 às 7h:** um relatório por cliente com sprints no mês anterior → Google Doc na pasta do cliente + tarefa de aprovação na lista **Relatórios mensais**.\n\n**A cada 10 min (7h–21h):** tarefas em **refazer** são geradas de novo com os dados atuais.\n\nConfigurações (espaço, aprovador, modelo da IA, mês manual): nó **Configuração**.\nCredencial da OpenAI: nó **Escrever com IA**.",
+        "height": 300,
+        "width": 520,
+        "color": 4
+      },
+      "id": "5421d62b-b5e7-5a81-b296-6e498a1c3905",
+      "name": "Nota 014ee1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        380,
+        -340
+      ]
+    }
+  ],
+  "connections": {
+    "Todo dia 1 às 7h": {
+      "main": [
+        [
+          {
+            "node": "Modo: mensal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Modo: mensal": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A cada 10 min (refazer)": {
+      "main": [
+        [
+          {
+            "node": "Modo: refazer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Modo: refazer": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuração": {
+      "main": [
+        [
+          {
+            "node": "Buscar clientes (pastas)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar clientes (pastas)": {
+      "main": [
+        [
+          {
+            "node": "Buscar relatórios já criados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar relatórios já criados": {
+      "main": [
+        [
+          {
+            "node": "Montar trabalhos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar trabalhos": {
+      "main": [
+        [
+          {
+            "node": "Um trabalho por vez",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Um trabalho por vez": {
+      "main": [
+        [
+          {
+            "node": "Resumo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Trabalho atual",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trabalho atual": {
+      "main": [
+        [
+          {
+            "node": "Trabalho com problema?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trabalho com problema?": {
+      "main": [
+        [
+          {
+            "node": "Sem sprint / problema",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Buscar sprints",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar sprints": {
+      "main": [
+        [
+          {
+            "node": "Buscar projetos e etapas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar projetos e etapas": {
+      "main": [
+        [
+          {
+            "node": "Organizar o mês",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Organizar o mês": {
+      "main": [
+        [
+          {
+            "node": "Tem sprint no mês?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tem sprint no mês?": {
+      "main": [
+        [
+          {
+            "node": "Um item por cartão",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sem sprint / problema",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Um item por cartão": {
+      "main": [
+        [
+          {
+            "node": "Buscar reenvios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar reenvios": {
+      "main": [
+        [
+          {
+            "node": "Montar pedido à IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar pedido à IA": {
+      "main": [
+        [
+          {
+            "node": "Escrever com IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escrever com IA": {
+      "main": [
+        [
+          {
+            "node": "Ler resposta da IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler resposta da IA": {
+      "main": [
+        [
+          {
+            "node": "Criar documento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar documento": {
+      "main": [
+        [
+          {
+            "node": "Montar operações",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar operações": {
+      "main": [
+        [
+          {
+            "node": "Tem o que gravar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sem sprint / problema": {
+      "main": [
+        [
+          {
+            "node": "Tem o que gravar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tem o que gravar?": {
+      "main": [
+        [
+          {
+            "node": "Uma operação por item",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fim do trabalho",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Uma operação por item": {
+      "main": [
+        [
+          {
+            "node": "Aplicar no ClickUp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aplicar no ClickUp": {
+      "main": [
+        [
+          {
+            "node": "Fim do trabalho",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fim do trabalho": {
+      "main": [
+        [
+          {
+            "node": "Um trabalho por vez",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "tags": []
+}

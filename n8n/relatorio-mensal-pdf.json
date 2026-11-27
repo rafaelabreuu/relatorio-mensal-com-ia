@@ -1,0 +1,375 @@
+{
+ "name": "Relatório mensal (IA) — PDF",
+ "nodes": [
+  {
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "*/10 7-21 * * *"
+      }
+     ]
+    }
+   },
+   "id": "d9e50976-21f2-58aa-94d7-c3840a81cdbd",
+   "name": "A cada 10 min",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "// =================== CONFIGURAÇÃO — Relatório mensal (IA) · PDF ===================\n// Lista \"Relatórios mensais\" (a mesma do workflow \"Relatório mensal (IA) — gerar\"). Espaço teste: '1600720000001651'.\nconst listaRelatoriosId = '1600720000001651';\n// Apps Script (o mesmo do bot de sprints e do gerador de TAP)\nconst appsScriptUrl = 'https://script.google.com/macros/s/COLE_AQUI_O_ID_DA_IMPLANTACAO/exec';\nconst segredo = 'COLE_AQUI_O_SEGREDO';\nconst clickupBase = 'https://api.clickup.com/api/v2'; // não mexer\nreturn [{ json: { listaRelatoriosId: String(listaRelatoriosId), appsScriptUrl, segredo, clickupBase } }];\n"
+   },
+   "id": "42161678-f8de-5180-a478-ebd8ffdf9b84",
+   "name": "Configuração",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    220,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "url": "={{ $json.clickupBase }}/list/{{ $json.listaRelatoriosId }}/task?include_markdown_description=true&subtasks=false",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "clickUpApi",
+    "options": {
+     "timeout": 60000,
+     "pagination": {
+      "pagination": {
+       "parameters": {
+        "parameters": [
+         {
+          "name": "page",
+          "value": "={{ $pageCount }}"
+         }
+        ]
+       },
+       "paginationCompleteWhen": "other",
+       "completeExpression": "={{ $response.body.last_page !== false }}",
+       "limitPagesFetched": true,
+       "maxRequests": 20,
+       "requestInterval": 300
+      }
+     }
+    }
+   },
+   "id": "8623dba1-22f4-5dd8-876a-2a69d4be3d35",
+   "name": "Buscar tarefas abertas",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    440,
+    100
+   ],
+   "onError": "continueRegularOutput",
+   "credentials": {
+    "clickUpApi": {
+     "id": "qDqwIgfIxizeGRKo",
+     "name": "ClickUp"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "// Tarefas da lista \"Relatórios mensais\" no status \"aprovado\": acha o documento e a mensagem sugerida na descrição.\nconst paginas = $input.all().map(i => i.json);\nconst ruim = paginas.find(p => !p || p.error || !Array.isArray(p.tasks));\nif (ruim) throw new Error('Não consegui ler a lista \"Relatórios mensais\": ' + JSON.stringify((ruim && ruim.error) || ruim).slice(0, 300));\nconst norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();\nconst itens = [];\nfor (const t of paginas.flatMap(p => p.tasks)) {\n  if (norm(t.status && t.status.status) !== 'aprovado') continue;\n  const desc = String(t.markdown_description || t.description || t.text_content || '').replace(/\\r/g, '');\n  const docId = (desc.match(/docs\\.google\\.com\\/document\\/d\\/([A-Za-z0-9_-]{20,})/) || desc.match(/·\\s*doc\\s+([A-Za-z0-9_-]{20,})/) || [])[1] || '';\n  const ls = desc.split('\\n');\n  const i = ls.findIndex(l => /mensagem sugerida/i.test(l));\n  const msg = [];\n  if (i >= 0) {\n    for (const l of ls.slice(i + 1)) {\n      if (/^\\s*(?:-{3,}|\\*\\s*\\*\\s*\\*|_{3,})\\s*$/.test(l) || /^\\s*(?:\\*\\*)?Base:/.test(l)) break;\n      msg.push(l.replace(/^\\s*>\\s?/, ''));\n    }\n  }\n  itens.push({ json: { tarefaId: String(t.id), nome: t.name, docId, mensagem: msg.join('\\n').trim() } });\n}\nreturn itens;\n"
+   },
+   "id": "85f3923f-f2a8-5f12-b117-dba7a54e710c",
+   "name": "Preparar aprovados",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    660,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "batchSize": 1,
+    "options": {}
+   },
+   "id": "66ee9ddb-380b-5cee-ad78-d03df6bf402a",
+   "name": "Um aprovado por vez",
+   "type": "n8n-nodes-base.splitInBatches",
+   "typeVersion": 3,
+   "position": [
+    880,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "// Resumo da execução (aparece na saída deste nó no n8n).\nconst r = $input.all().map(i => i.json);\nconst porResultado = {};\nfor (const x of r) porResultado[x.resultado] = (porResultado[x.resultado] || 0) + 1;\nreturn [{ json: { total: r.length, porResultado, clientes: r } }];\n"
+   },
+   "id": "f863112d-e6ad-548e-a1ef-c7fe985f2d17",
+   "name": "Resumo",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1120,
+    -80
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "// Repassa o item (deixa os dados do trabalho atual fáceis de achar pelos outros nós).\nreturn $input.all();\n"
+   },
+   "id": "dc614149-d552-5b9f-856f-babb0116546d",
+   "name": "Aprovado atual",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1120,
+    240
+   ]
+  },
+  {
+   "parameters": {
+    "url": "={{ $('Configuração').first().json.appsScriptUrl }}",
+    "method": "POST",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({ acao: 'relatorioPdf', segredo: $('Configuração').first().json.segredo, docId: $json.docId }) }}",
+    "options": {
+     "timeout": 180000
+    }
+   },
+   "id": "d8eab6b8-4298-5392-9626-34c4070dae58",
+   "name": "Gerar PDF",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1340,
+    240
+   ],
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "// PDF pronto → comentário com o link e a mensagem + status \"pronto para envio\". Falhou → comentário + \"ajustar\".\nconst cfg = $('Configuração').first().json;\nconst t = $('Aprovado atual').first().json;\nconst r = $input.first().json || {};\nconst ok = r.ok === true && !!r.pdfUrl;\nconst html = typeof r.data === 'string' && /<html|<!doctype/i.test(r.data); // página do Google em vez de JSON\nconst erro = ok ? '' : String(r.erro || (r.error && (r.error.message || r.error.description || r.error))\n  || (html ? 'o Apps Script respondeu com uma página do Google em vez de dados (publique a nova versão do Apps Script)' : 'o Apps Script não respondeu')).slice(0, 300);\nconst url = cfg.clickupBase;\nconst ops = ok ? [\n  { method: 'POST', url: url + '/task/' + t.tarefaId + '/comment', body: { notify_all: true, comment_text:\n    '✅ PDF pronto: ' + r.nome + '\\n' + r.pdfUrl + '\\nPasta: ' + r.pastaUrl\n    + '\\n\\nMensagem para enviar ao cliente junto com o PDF:\\n\\n' + (t.mensagem || '(escreva a mensagem)')\n    + '\\n\\nDepois de enviar, mude o status para \"enviado\".' } },\n  { method: 'PUT', url: url + '/task/' + t.tarefaId, body: { status: 'pronto para envio' } },\n] : [\n  { method: 'POST', url: url + '/task/' + t.tarefaId + '/comment', body: { notify_all: true,\n    comment_text: '⚠️ Não consegui gerar o PDF: ' + erro + '\\nCorrija e mude o status para \"aprovado\" de novo.' } },\n  { method: 'PUT', url: url + '/task/' + t.tarefaId, body: { status: 'ajustar' } },\n];\nreturn [{ json: { ops, tarefa: t.nome, resultado: ok ? 'pdf pronto' : 'falhou', pdf: ok ? r.pdfUrl : '', aviso: erro } }];\n"
+   },
+   "id": "d931f30e-a39a-5f8c-a8eb-579985ca51ed",
+   "name": "Montar operações",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1560,
+    240
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "// Uma chamada ao ClickUp por item (o resumo vai junto em _info).\nconst d = $input.first().json;\nconst info = { tarefa: d.tarefa, resultado: d.resultado, pdf: d.pdf, aviso: d.aviso };\nreturn d.ops.map(o => ({ json: { ...o, _info: info } }));\n"
+   },
+   "id": "50bd8771-608f-588f-99b3-68bd8a7a7288",
+   "name": "Uma operação por item",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1780,
+    240
+   ]
+  },
+  {
+   "parameters": {
+    "url": "={{ $json.url }}",
+    "method": "={{ $json.method }}",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "clickUpApi",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify($json.body) }}",
+    "options": {
+     "timeout": 60000
+    }
+   },
+   "id": "88704820-5592-5a9f-8687-3de318309a6b",
+   "name": "Aplicar no ClickUp",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    2000,
+    240
+   ],
+   "onError": "continueRegularOutput",
+   "credentials": {
+    "clickUpApi": {
+     "id": "qDqwIgfIxizeGRKo",
+     "name": "ClickUp"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "// Fecha esta tarefa e volta para a próxima aprovada.\nconst itens = $input.all();\nconst info = $('Uma operação por item').first().json._info;\nconst erros = itens.filter(i => i.json && i.json.error).map(i => String(i.json.error.message || i.json.error.description || JSON.stringify(i.json.error)).slice(0, 200));\nreturn [{ json: { ...info, resultado: erros.length ? info.resultado + ' (erro ao gravar no ClickUp)' : info.resultado, aviso: [info.aviso, ...erros].filter(Boolean).join(' | ') } }];\n"
+   },
+   "id": "33677314-9cbd-54a6-97bc-ec9105a6f69a",
+   "name": "Fim",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2220,
+    240
+   ]
+  },
+  {
+   "parameters": {
+    "content": "## Relatório mensal (IA) — PDF\nA cada 10 min (7h–21h): tarefas da lista **Relatórios mensais** em **aprovado** → PDF na pasta do documento → comentário com o link e a mensagem pronta → status **pronto para envio**.\n\nSe der erro, a tarefa volta para **ajustar** com o motivo no comentário.",
+    "height": 240,
+    "width": 520,
+    "color": 4
+   },
+   "id": "9b4f0b98-95e3-5d2d-bfe6-9850a9c8a9f2",
+   "name": "Nota 369509",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    160,
+    -260
+   ]
+  }
+ ],
+ "connections": {
+  "A cada 10 min": {
+   "main": [
+    [
+     {
+      "node": "Configuração",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Configuração": {
+   "main": [
+    [
+     {
+      "node": "Buscar tarefas abertas",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Buscar tarefas abertas": {
+   "main": [
+    [
+     {
+      "node": "Preparar aprovados",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Preparar aprovados": {
+   "main": [
+    [
+     {
+      "node": "Um aprovado por vez",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Um aprovado por vez": {
+   "main": [
+    [
+     {
+      "node": "Resumo",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Aprovado atual",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Aprovado atual": {
+   "main": [
+    [
+     {
+      "node": "Gerar PDF",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Gerar PDF": {
+   "main": [
+    [
+     {
+      "node": "Montar operações",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Montar operações": {
+   "main": [
+    [
+     {
+      "node": "Uma operação por item",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Uma operação por item": {
+   "main": [
+    [
+     {
+      "node": "Aplicar no ClickUp",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Aplicar no ClickUp": {
+   "main": [
+    [
+     {
+      "node": "Fim",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Fim": {
+   "main": [
+    [
+     {
+      "node": "Um aprovado por vez",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "pinData": {},
+ "active": false,
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "America/Sao_Paulo"
+ },
+ "tags": []
+}
